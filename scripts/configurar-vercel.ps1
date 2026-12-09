@@ -2,7 +2,9 @@
 # Lo ejecuta el responsable del proyecto desde la carpeta Proyecto_1:
 #   powershell -ExecutionPolicy Bypass -File scripts/configurar-vercel.ps1
 # Requiere la CLI de Vercel con la sesión iniciada y el proyecto vinculado (vercel link).
-$ErrorActionPreference = 'Stop'
+# La CLI de Vercel escribe mensajes informativos en stderr: no se usa 'Stop' para no tomarlos como errores;
+# cada comando se comprueba con su código de salida.
+$ErrorActionPreference = 'Continue'
 $dominio = 'https://recordatorios-de-voz.vercel.app'
 
 $entorno = @{}
@@ -15,7 +17,7 @@ foreach ($linea in Get-Content -Encoding UTF8 '.env.local') {
 $variables = [ordered]@{}
 foreach ($clave in 'FIREBASE_PROJECT_ID', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY', 'TWILIO_ACCOUNT_SID',
                    'TWILIO_AUTH_TOKEN', 'TWILIO_PHONE_NUMBER', 'TWILIO_CUENTA_PRUEBA', 'PROVEEDOR_VOZ') {
-  if (-not $entorno[$clave]) { throw "Falta $clave en .env.local" }
+  if (-not $entorno[$clave]) { Write-Error "Falta $clave en .env.local"; exit 1 }
   $variables[$clave] = $entorno[$clave]
 }
 # En la nube, Twilio avisa el estado de la llamada al propio dominio de Vercel (sin ngrok).
@@ -27,9 +29,13 @@ $cron = ([Convert]::ToBase64String($bytes)).TrimEnd('=').Replace('+', '-').Repla
 $variables['CRON_SECRET'] = $cron
 
 foreach ($clave in $variables.Keys) {
-  & vercel env rm $clave production --yes *> $null
-  $variables[$clave] | & vercel env add $clave production *> $null
-  if ($LASTEXITCODE -ne 0) { throw "No se pudo guardar $clave en Vercel" }
+  # --force sobrescribe si ya existe; el valor entra por la entrada estándar (no queda en la línea de comandos).
+  $salida = $variables[$clave] | & vercel env add $clave --environment production --force --sensitive --yes 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host ($salida | Out-String)
+    Write-Error "No se pudo guardar $clave en Vercel"
+    exit 1
+  }
   Write-Host "  guardada $clave"
 }
 
