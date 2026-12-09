@@ -1,0 +1,7 @@
+# Nunca se suben credenciales ni dependencias instaladas: Vercel instala y lee sus propias variables.
+.env*
+*.local
+node_modules
+server/node_modules
+dist
+api
