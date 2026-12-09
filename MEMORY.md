@@ -1,14 +1,15 @@
 # MEMORY — Recordatorios de voz
 
 ## Estado actual
-- Sprint en curso: Sprint 3 (integración completa); el Sprint 4 (pruebas con Twilio real y despliegue) queda por delante.
-- Última actualización: 2026-11-06
-- Siguiente paso: llamada real con Twilio en modo de cuenta de prueba (`TWILIO_CUENTA_PRUEBA=true`) y ngrok activo. Al pasar la cuenta a pago, poner `false` para leer el mensaje del recordatorio.
+- Sprint en curso: Sprint 4 (pruebas y despliegue). Llamadas reales hechas el 2026-11-06 (4 completadas con la plantilla de la cuenta de prueba, 2 rechazadas).
+- Última actualización: 2026-12-08
+- Siguiente paso: el responsable ejecuta `scripts/configurar-vercel.ps1` (carga las credenciales en Vercel) y crea en cron-job.org la tarea que llama cada minuto a `/tareas/procesar`; después se vuelve a desplegar y se verifica la versión en la nube.
 
 ## Cómo ejecutar
 - Frontend: `npm run dev` (raíz) → http://localhost:5173 (proxy `/api` → 3001).
 - Backend: `cd server && npm start` (lee `../.env.local`; arranca la función programada).
 - Proveedor de llamadas: `PROVEEDOR_VOZ` en `.env.local` (`infobip` o `twilio`; por defecto `twilio`). Al cambiarlo hay que reiniciar el backend.
+- Despliegue (Vercel, proyecto `recordatorios-de-voz`, https://recordatorios-de-voz.vercel.app): `npm run build:vercel` y luego `vercel deploy --prebuilt --prod`. En la nube no corre el temporizador: un programador externo llama a `GET /tareas/procesar` con `Authorization: Bearer <CRON_SECRET>`.
 - Aviso de estado: ngrok apuntando al puerto 3001. La URL va en `INFOBIP_NOTIFY_URL` (Infobip) o en `TWILIO_STATUS_CALLBACK_URL` (Twilio).
 
 ## Avance por historia de usuario
@@ -125,6 +126,15 @@
 - `.env.local`: `PROVEEDOR_VOZ=twilio` y `TWILIO_CUENTA_PRUEBA=true`. Las variables de Infobip se conservan sin uso.
 - Verificación: eslint ✔, tsc del servidor ✔. Falta la llamada real del responsable.
 
+### 2026-12-08 — Sprint 4: capturas, compatibilidad, accesibilidad y despliegue en Vercel
+- Reglas: RN-LLA-01, RN-LLA-02 (la función programada también se dispara por HTTP en la nube), RN-SEG-04 (credenciales solo en el servidor / variables de Vercel), RN-UI-03 (sin desplazamiento horizontal).
+- Qué se hizo: `server/src/app.ts` arma la app de Express sin arrancarla; `index.ts` (local) la arranca con el temporizador y `vercel.ts` (nube) la exporta. Nueva ruta `GET /tareas/procesar` (`server/src/rutas/programador.ts`), fuera de `/api`, que solo existe si hay `CRON_SECRET` y exige `Authorization: Bearer <CRON_SECRET>` (comparación en tiempo constante). `scripts/construir-vercel.mjs` arma `.vercel/output` (Build Output API v3): estáticos de Vite + función `servidor.func` con el servidor empaquetado por esbuild (CommonJS) y rutas `/api`, `/tareas`, `/estado-llamada` → función; el resto → `index.html`. `scripts/configurar-vercel.ps1` (lo ejecuta el responsable) copia las variables del servidor desde `.env.local`, fija `TWILIO_STATUS_CALLBACK_URL` al dominio de Vercel y genera `CRON_SECRET` (queda en `vercel-cron.local`).
+- Dependencia nueva (raíz, desarrollo): `esbuild` ^0.28 (compatible con Vite 8).
+- Verificación: lint ✔ / tsc ✔ / servidor local: `/api` sin token 401, `/tareas/procesar` sin secreto o con secreto falso 401, con secreto 200 / paquete de la función probado en un arnés local con Firestore real: mismos resultados / primer despliegue en Vercel: frontend 200 en `/` y rutas internas; la función responde 500 hasta que se carguen las variables.
+- Pruebas del Sprint 4 (para el informe): compatibilidad Chrome 158, Edge 158 y Firefox 148, 5 pantallas a 1366 px y 390 px → 30/30 sin desplazamiento horizontal; Lighthouse (vista de teléfono) → 100 en accesibilidad y 100 en buenas prácticas en las 7 pantallas.
+- Datos de prueba: cuenta ficticia (credenciales en `CREDENCIALES_PRUEBA.local`, ignorado por git) con 3 adultos mayores ficticios. Los 4 recordatorios y las 5 llamadas ficticias que se usaron para las capturas se borraron al terminar, para que la función programada no llame a números ficticios.
+- Nota: `vercel link` añadió `VERCEL_OIDC_TOKEN` al final de `.env.local` y `.env*` al `.gitignore`.
+
 ## Decisiones
 | Fecha | Decisión | Motivo | Aprobada por |
 |---|---|---|---|
@@ -135,6 +145,7 @@
 | 2026-11-06 | La solicitud de llamada a Twilio ya no envía `statusCallbackMethod` ni `statusCallbackEvent`; solo `statusCallback` (POST por defecto). El historial solo recibe el estado final (sin "Sonando" ni "En curso"). | La cuenta de prueba de Twilio rechazó la primera llamada real: "Invalid or disallowed parameters provided - trial accounts have limited parameter access". | Responsable del proyecto |
 | 2026-11-06 | Mientras la cuenta de Twilio sea de prueba (`TWILIO_CUENTA_PRUEBA=true`), la llamada usa la plantilla fija de Twilio y el mensaje personalizado queda simulado. Incumple temporalmente RN-LLA-03 (leer el texto del recordatorio). | Demostrar hora de llamada y entrega sin pagar la cuenta. | Responsable del proyecto |
 | 2026-11-06 | Se añade Infobip como proveedor de voz, elegido con `PROVEEDOR_VOZ`; Twilio se conserva. REGLAS_DE_NEGOCIO (RN-LLA-03, 06, 09; §7) sigue nombrando a Twilio y no se ha modificado. | La cuenta de prueba de Twilio no permite leer mensajes propios. | Responsable del proyecto (pedido directo) |
+| 2026-12-08 | En la nube (Vercel), la función programada se dispara desde un programador externo (cron-job.org) que llama cada minuto a `/tareas/procesar` con `CRON_SECRET`; en local se conserva el temporizador. | Una función serverless no mantiene un proceso encendido y los cron jobs del plan gratuito de Vercel no corren cada minuto; Cloud Functions/Cloud Scheduler exigen el plan Blaze. | Responsable del proyecto ("completar todas las fases") |
 
 ## Pendientes y dudas
 - [X] **Textos redactados sin estar en REGLAS/DISENO (aprobar o corregir).** RN-UI-05 exige mensajes de error, pero estos textos no están definidos literalmente:
